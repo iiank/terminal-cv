@@ -13,31 +13,30 @@ const props = defineProps({
   data: { type: Object, required: true }
 });
 
-/* Decorative Jupyter toolbar with no behaviour. '|' draws a divider; the '...'
-   after it stands for actions a narrow window has no room to show. */
-const ACTIONS = [
+const DIVIDER = { divider: true };
+
+// Decorative only. The '...' after it stands in for actions that do not fit.
+const TOOLBAR_ACTIONS = [
   { icon: SaveIcon },
-  { label: '|' },
+  DIVIDER,
   { icon: AddIcon },
   { icon: CutIcon },
   { icon: CopyIcon },
-  { label: '|' },
+  DIVIDER,
   { icon: RunIcon, label: 'Run' },
   { icon: StopIcon },
   { icon: RestartIcon },
-  { label: '|' }
+  DIVIDER
 ];
 
-/* Repositories whose GitHub card failed to load. The text link stays, so a
-   renamed or private repository never shows a broken image. */
-const missingPreview = reactive(new Set());
+// A renamed or private repository keeps its text link but never shows a broken image.
+const reposWithoutPreview = reactive(new Set());
 
 function repoUrl(repo) {
   return 'https://github.com/' + repo;
 }
 
-/* GitHub's OpenGraph endpoint returns the card shown when a repository link
-   is shared, so the cell output looks like a rendered embed. */
+// The card GitHub shows when a repository link is shared.
 function previewUrl(repo) {
   return 'https://opengraph.githubassets.com/1/' + repo;
 }
@@ -47,8 +46,8 @@ function previewUrl(repo) {
   <div class="notebook">
     <div class="notebook-toolbar" aria-hidden="true">
       <div class="notebook-actions">
-        <template v-for="(action, index) in ACTIONS" :key="index">
-          <span v-if="action.label === '|'" class="notebook-divider"></span>
+        <template v-for="(action, index) in TOOLBAR_ACTIONS" :key="index">
+          <span v-if="action.divider" class="notebook-divider"></span>
           <span v-else class="notebook-action">
             <component :is="action.icon" class="notebook-icon" />{{ action.label }}
           </span>
@@ -73,7 +72,7 @@ function previewUrl(repo) {
           <a class="cell-repo" :href="repoUrl(project.repo)" target="_blank" rel="noopener noreferrer">github.com/{{ project.repo }}</a>
 
           <a
-            v-if="!missingPreview.has(project.repo)"
+            v-if="!reposWithoutPreview.has(project.repo)"
             class="cell-preview"
             :href="repoUrl(project.repo)"
             target="_blank"
@@ -84,7 +83,7 @@ function previewUrl(repo) {
               alt=""
               loading="lazy"
               decoding="async"
-              @error="missingPreview.add(project.repo)"></a>
+              @error="reposWithoutPreview.add(project.repo)"></a>
         </div>
       </div>
     </template>

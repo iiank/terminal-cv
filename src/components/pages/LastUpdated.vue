@@ -1,42 +1,52 @@
 <script setup>
-/* Public change log. Edit last-updated.json whenever a page changes and the
-   table follows on the next build. */
-
 const props = defineProps({
   data: { type: Object, required: true }
 });
 
-const DAY = 86400000;
+const MS_PER_DAY = 86400000;
 
-const dateFormat = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+const displayDate = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 
-/* Dates are written DD-MM-YYYY. A malformed or impossible date, such as
-   31-02-2026, throws so the mistake surfaces during development. */
-function parseDate(value) {
+// new Date silently rolls 31-02-2026 into March, so the parts are read back.
+function isSameCalendarDate(date, day, month, year) {
+  return date.getDate() === day && date.getMonth() === month - 1 && date.getFullYear() === year;
+}
+
+// Throws on a bad date so the mistake surfaces in development, not as a wrong table.
+function parseDayMonthYear(value) {
   const [day, month, year] = value.split('-').map(Number);
   const date = new Date(year, month - 1, day);
 
-  if (date.getDate() !== day || date.getMonth() !== month - 1 || date.getFullYear() !== year) {
+  if (!isSameCalendarDate(date, day, month, year)) {
     throw new Error('last-updated.json: "' + value + '" is not a valid DD-MM-YYYY date.');
   }
   return date;
 }
 
-const rows = props.data.pages.map(function (page) {
-  const date = parseDate(page.updated);
-  const age = Math.floor((Date.now() - date.getTime()) / DAY);
+function daysSince(date) {
+  return Math.floor((Date.now() - date.getTime()) / MS_PER_DAY);
+}
+
+function toLogRow(page) {
+  const updated = parseDayMonthYear(page.updated);
+  const age = daysSince(updated);
 
   return {
     file: page.file,
     note: page.note,
     age,
-    shown: dateFormat.format(date),
+    shown: displayDate.format(updated),
     stale: age > props.data.reviewAfterDays
   };
-}).sort(function (a, b) { return b.age - a.age; });
+}
 
-const staleCount = rows.filter(function (row) { return row.stale; }).length;
-const builtOn = new Date(__BUILD_TIME__).toLocaleString('en-GB');
+function oldestFirst(a, b) {
+  return b.age - a.age;
+}
+
+const rows = props.data.pages.map(toLogRow).sort(oldestFirst);
+const staleCount = rows.filter((row) => row.stale).length;
+const deployedAt = new Date(__BUILD_TIME__).toLocaleString('en-GB');
 </script>
 
 <template>
@@ -60,7 +70,7 @@ const builtOn = new Date(__BUILD_TIME__).toLocaleString('en-GB');
       </div>
       <div>
         <dt>Site deployed</dt>
-        <dd>{{ builtOn }}</dd>
+        <dd>{{ deployedAt }}</dd>
       </div>
     </dl>
 

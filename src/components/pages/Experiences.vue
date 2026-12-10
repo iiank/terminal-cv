@@ -7,6 +7,7 @@ const props = defineProps({
 
 const profile = props.data.profile;
 const roles = props.data.roles;
+const taglineLines = toLines(profile.tagline);
 </script>
 
 <template>
@@ -15,7 +16,7 @@ const roles = props.data.roles;
       <div class="profile-avatar" aria-hidden="true">{{ profile.initials }}</div>
       <div>
         <p class="profile-name">{{ profile.name }}</p>
-        <p v-for="(paragraph, part) in toLines(profile.tagline)" :key="part" class="profile-tagline">{{ paragraph }}</p>
+        <p v-for="(line, index) in taglineLines" :key="index" class="profile-tagline">{{ line }}</p>
         <p class="profile-meta">{{ profile.location }} / {{ roles.length }} entries in experiences.json</p>
       </div>
     </header>

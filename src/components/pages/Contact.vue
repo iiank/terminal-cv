@@ -10,42 +10,48 @@ const props = defineProps({
   data: { type: Object, required: true }
 });
 
-const intro = toLines(props.data.intro);
-const note = ref('');
+const MENU_ITEMS = ['File', 'Edit', 'View'];
 
-const MENU = ['File', 'Edit', 'View'];
-
-/* Counts the page as the plain text file it imitates: intro lines, then one
-   labelled line per field. */
-const characters = [
-  ...intro,
-  ...props.data.fields.map(function (field) { return field.label + ': ' + field.value; })
-].join('\n').length;
-
-const ICONS = {
+const ICON_BY_FIELD_ID = {
   'contact-email': EmailIcon,
   'contact-github': GithubIcon,
   'contact-linkedin': LinkedinIcon
 };
 
-/* Throws rather than rendering a label with a gap where its icon belongs. */
-function iconFor(id) {
-  if (!ICONS[id]) { throw new Error('contact.json field has no icon: ' + id); }
-  return ICONS[id];
+const introLines = toLines(props.data.intro);
+const fields = props.data.fields;
+const copyNote = ref('');
+
+// Counts the plain text file the page imitates.
+function countFileCharacters(intro, contactFields) {
+  const fieldLines = contactFields.map((field) => field.label + ': ' + field.value);
+  return [...intro, ...fieldLines].join('\n').length;
 }
 
-/* Selects the text first so a blocked clipboard still leaves it ready to copy.
-   iOS ignores select() on read-only fields, hence the explicit range. */
-async function copyField(field) {
-  const input = document.getElementById(field.id);
+const characterCount = countFileCharacters(introLines, fields);
+
+// Throws rather than render a label with a gap where its icon belongs.
+function iconFor(fieldId) {
+  const icon = ICON_BY_FIELD_ID[fieldId];
+  if (!icon) { throw new Error('contact.json field has no icon: ' + fieldId); }
+  return icon;
+}
+
+// iOS ignores select() on read-only fields, hence the explicit range.
+function selectFieldText(input, value) {
   input.select();
-  input.setSelectionRange(0, field.value.length);
+  input.setSelectionRange(0, value.length);
+}
+
+// Selected first, so a blocked clipboard still leaves the text ready to copy.
+async function copyField(field) {
+  selectFieldText(document.getElementById(field.id), field.value);
 
   try {
     await navigator.clipboard.writeText(field.value);
-    note.value = field.value + ' copied to the clipboard.';
-  } catch (error) {
-    note.value = 'Copy is blocked here. The text is selected, so copy it manually.';
+    copyNote.value = field.value + ' copied to the clipboard.';
+  } catch {
+    copyNote.value = 'Copy is blocked here. The text is selected, so copy it manually.';
   }
 }
 </script>
@@ -53,15 +59,15 @@ async function copyField(field) {
 <template>
   <div class="contact">
     <div class="contact-menu" aria-hidden="true">
-      <span v-for="item in MENU" :key="item">{{ item }}</span>
+      <span v-for="item in MENU_ITEMS" :key="item">{{ item }}</span>
     </div>
 
     <div class="contact-body">
       <div class="contact-intro">
-        <p v-for="(paragraph, part) in intro" :key="part">{{ paragraph }}</p>
+        <p v-for="(paragraph, index) in introLines" :key="index">{{ paragraph }}</p>
       </div>
 
-      <div v-for="field in props.data.fields" :key="field.id" class="contact-field">
+      <div v-for="field in fields" :key="field.id" class="contact-field">
         <label :for="field.id">
           <component :is="iconFor(field.id)" class="contact-icon" aria-hidden="true" />{{ field.label }}
         </label>
@@ -77,12 +83,12 @@ async function copyField(field) {
         </div>
       </div>
 
-      <p class="contact-note" role="status">{{ note }}</p>
+      <p class="contact-note" role="status">{{ copyNote }}</p>
     </div>
 
     <div class="contact-status">
       <span>Ln 1, Col 1</span>
-      <span>{{ characters }} characters</span>
+      <span>{{ characterCount }} characters</span>
     </div>
   </div>
 </template>
