@@ -1,54 +1,59 @@
 <script setup>
-/* The open file lives in the URL hash, so a page can be linked to directly
-   and the back button closes the viewer rather than leaving the site. */
-
 import { shallowRef, onMounted, onBeforeUnmount } from 'vue';
 import ThemeSwitch from './components/ThemeSwitch.vue';
 import TerminalWindow from './components/TerminalWindow.vue';
 import FileViewer from './components/FileViewer.vue';
 import { getFile } from './files.js';
 
-/* Shallow, because the entry holds a component that must not be made reactive. */
+// The open file lives in the URL hash, so pages can be linked to and Back closes
+// the viewer. Shallow, because a component must not be made reactive.
 const activeFile = shallowRef(null);
 
-/* True when this tab pushed the hash, so closing can step back. A visitor who
-   arrived on a link has nowhere to go back to, so the hash is cleared instead. */
-let pushedHash = false;
+// False when the visitor arrived on a link, as Back would then leave the site.
+let closingCanGoBack = false;
 
-function syncFromHash() {
-  activeFile.value = getFile(decodeURIComponent(window.location.hash.slice(1)));
-  if (!activeFile.value) { pushedHash = false; }
+function fileFromHash() {
+  return getFile(decodeURIComponent(window.location.hash.slice(1)));
+}
+
+function syncViewerWithHash() {
+  activeFile.value = fileFromHash();
+  if (!activeFile.value) { closingCanGoBack = false; }
 }
 
 function openFile(name) {
-  pushedHash = true;
+  closingCanGoBack = true;
   window.location.hash = encodeURIComponent(name);
 }
 
+function clearHashInPlace() {
+  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+}
+
 function closeFile() {
-  if (pushedHash) {
-    pushedHash = false;
+  if (closingCanGoBack) {
+    closingCanGoBack = false;
     window.history.back();
     return;
   }
 
-  /* replaceState fires no hashchange, so the viewer is closed by hand. */
-  window.history.replaceState(null, '', window.location.pathname + window.location.search);
+  // replaceState fires no hashchange.
+  clearHashInPlace();
   activeFile.value = null;
 }
 
-onMounted(function () {
-  syncFromHash();
-  window.addEventListener('hashchange', syncFromHash);
+onMounted(() => {
+  syncViewerWithHash();
+  window.addEventListener('hashchange', syncViewerWithHash);
 });
 
-onBeforeUnmount(function () {
-  window.removeEventListener('hashchange', syncFromHash);
+onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', syncViewerWithHash);
 });
 </script>
 
 <template>
-  <!-- inert keeps the keyboard inside the viewer while a file is open. -->
+  <!-- inert keeps keyboard focus inside the viewer while a file is open. -->
   <main class="screen" :inert="activeFile ? true : null">
     <h1 class="sr-only">Iian Khor</h1>
 
