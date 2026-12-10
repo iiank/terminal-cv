@@ -1,59 +1,83 @@
-/* Hard-wraps a token line at a column count, breaking on spaces. Each row
-   becomes its own line element, so gutter numbers match what is on screen. */
+// A chip's padding and border.
+const CHIP_EXTRA_COLUMNS = 2;
 
+// Hard-wrapped rather than left to CSS, so each visible row gets its own line number.
 export function wrapTokens(tokens, width) {
-  /* Rows after the first indent under a leading `hang` token, such as a list
-     marker or a JSON indent, rather than starting at the margin. */
-  const hang = tokens.length && tokens[0].hang ? tokens[0].t.length : 0;
-
+  const hangingIndent = hangingIndentOf(tokens);
   const rows = [];
   let row = [];
-  let length = 0;
+  let rowWidth = 0;
 
-  function commit() {
-    if (row.length) { rows.push(row); }
-    row = [];
-    length = 0;
+  function place(className, text, columns) {
+    row.push({ className, text });
+    rowWidth += columns;
   }
 
-  tokens.forEach(function (token) {
-    /* A chip stays whole and counts two extra columns for its padding and
-       border, so a row of chips never overflows its measured width. */
-    const chip = token.c === 'chip';
-    const parts = chip ? [token.t] : token.t.split(/(\s+)/).filter(Boolean);
+  function finishRow() {
+    if (row.length) { rows.push(row); }
+    row = [];
+    rowWidth = 0;
+  }
 
-    parts.forEach(function (part) {
-      const size = chip ? part.length + 2 : part.length;
+  function indentContinuationRow() {
+    if (!hangingIndent) { return; }
 
-      if (length + size <= width) {
-        row.push({ c: token.c, t: part });
-        length += size;
-        return;
+    row.push({ text: ' '.repeat(hangingIndent) });
+    rowWidth = hangingIndent;
+  }
+
+  for (const token of tokens) {
+    for (const piece of splitIntoPieces(token)) {
+      const columns = columnsTakenBy(token, piece);
+
+      if (rowWidth + columns <= width) {
+        place(token.className, piece, columns);
+        continue;
       }
 
-      /* A space landing on the break is dropped, not carried down. */
-      if (/^\s+$/.test(part)) { return; }
+      if (isWhitespace(piece)) { continue; }
 
-      /* A word wider than the whole row overflows rather than leaving a
-         numbered row that holds nothing but indentation. */
-      if (!row.some(function (item) { return item.t.trim(); })) {
-        row.push({ c: token.c, t: part });
-        length += size;
-        return;
+      // Overflow rather than leave a numbered row holding only indentation.
+      if (!hasVisibleText(row)) {
+        place(token.className, piece, columns);
+        continue;
       }
 
-      commit();
+      finishRow();
+      indentContinuationRow();
+      place(token.className, piece, columns);
+    }
+  }
 
-      if (hang) {
-        row.push({ t: ' '.repeat(hang) });
-        length = hang;
-      }
-
-      row.push({ c: token.c, t: part });
-      length += size;
-    });
-  });
-
-  commit();
+  finishRow();
   return rows.length ? rows : [tokens];
+}
+
+// Wrapped rows indent under the text after a marker such as "- " or "> ".
+function hangingIndentOf(tokens) {
+  const first = tokens[0];
+  return first && first.hang ? first.text.length : 0;
+}
+
+function isChip(token) {
+  return token.className === 'chip';
+}
+
+// Chips are never split, so a multi-word chip stays one box.
+function splitIntoPieces(token) {
+  if (isChip(token)) { return [token.text]; }
+
+  return token.text.split(/(\s+)/).filter(Boolean);
+}
+
+function columnsTakenBy(token, piece) {
+  return isChip(token) ? piece.length + CHIP_EXTRA_COLUMNS : piece.length;
+}
+
+function isWhitespace(piece) {
+  return /^\s+$/.test(piece);
+}
+
+function hasVisibleText(row) {
+  return row.some((token) => token.text.trim());
 }

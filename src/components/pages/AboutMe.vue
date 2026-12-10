@@ -1,7 +1,4 @@
 <script setup>
-/* Renders about-me.json as markdown source in an editor window. Lines are
-   wrapped at the column that fits, so every row keeps its own line number. */
-
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { toLines } from '../../utils/toLines.js';
 import { wrapTokens } from '../../utils/wrapTokens.js';
@@ -10,93 +7,120 @@ const props = defineProps({
   data: { type: Object, required: true }
 });
 
-/* A stack group is its label, then its chips indented on the line beneath. */
-function stackLines(label, items) {
-  const chips = [{ c: 'dim', t: '    ', hang: true }];
+const MIN_COLUMNS = 20;
+const PROBE_LENGTH = 50;
+const ROUNDING_SLACK_PX = 1;
 
-  items.forEach(function (item, index) {
-    if (index) { chips.push({ t: ' ' }); }
-    chips.push({ c: 'chip', t: item });
-  });
+// A `hang` token is a leading marker that wrapped rows indent under.
 
-  return [[{ c: 'dim', t: '- ', hang: true }, { t: label + ':' }], chips];
+function headingLine(heading) {
+  return [{ className: 'dim', text: '# ' }, { className: 'bright bold', text: heading }];
 }
 
-/* Markers carry `hang`, so wrapped rows line up under the text rather than
-   under the marker. */
-function buildLines(data) {
-  const out = [];
+function quoteLine(quote) {
+  return [{ className: 'dim', text: '> ', hang: true }, { className: 'soft italic', text: quote }];
+}
 
-  data.sections.forEach(function (section, index) {
-    if (index) { out.push([]); }
+function stackGroupLines(label, items) {
+  const labelLine = [{ className: 'dim', text: '- ', hang: true }, { text: label + ':' }];
+  const chipLine = [{ className: 'dim', text: '    ', hang: true }];
 
-    out.push([{ c: 'dim', t: '# ' }, { c: 'bright bold', t: section.heading }]);
-    out.push([]);
+  items.forEach((item, index) => {
+    if (index > 0) { chipLine.push({ text: ' ' }); }
+    chipLine.push({ className: 'chip', text: item });
+  });
 
-    toLines(section.paragraphs).forEach(function (paragraph) {
-      out.push([{ t: paragraph }]);
-    });
+  return [labelLine, chipLine];
+}
 
-    const quotes = toLines(section.quote);
-    if (quotes.length) {
-      out.push([]);
-      quotes.forEach(function (quote) {
-        out.push([{ c: 'dim', t: '> ', hang: true }, { c: 'soft italic', t: quote }]);
-      });
+function sectionLines(section) {
+  const lines = [headingLine(section.heading), []];
+
+  for (const paragraph of toLines(section.paragraphs)) {
+    lines.push([{ text: paragraph }]);
+  }
+
+  const quotes = toLines(section.quote);
+  if (quotes.length) {
+    lines.push([], ...quotes.map(quoteLine));
+  }
+
+  if (section.stack) {
+    lines.push([]);
+    for (const group of section.stack) {
+      lines.push(...stackGroupLines(group.label, group.items));
     }
+  }
 
-    if (section.stack) {
-      out.push([]);
-      section.stack.forEach(function (group) {
-        out.push(...stackLines(group.label, group.items));
-      });
-    }
+  return lines;
+}
+
+function footerLines(footer) {
+  return [
+    [],
+    [{ className: 'dim', text: '---' }],
+    [
+      { text: 'Last edited by ' },
+      { className: 'chip', text: footer.editedBy },
+      { text: ', ' + footer.editedAgo + '.' }
+    ]
+  ];
+}
+
+function buildMarkdownLines(data) {
+  const lines = [];
+
+  data.sections.forEach((section, index) => {
+    if (index > 0) { lines.push([]); }
+    lines.push(...sectionLines(section));
   });
 
   if (data.footer) {
-    out.push([], [{ c: 'dim', t: '---' }]);
-    out.push([
-      { t: 'Last edited by ' },
-      { c: 'chip', t: data.footer.editedBy },
-      { t: ', ' + data.footer.editedAgo + '.' }
-    ]);
+    lines.push(...footerLines(data.footer));
   }
 
-  return out;
+  return lines;
 }
 
-const lines = buildLines(props.data);
+const sourceLines = buildMarkdownLines(props.data);
 
-const code = ref(null);
+const codeEl = ref(null);
 const columns = ref(80);
-const observer = new ResizeObserver(measure);
-let lastWidth = 0;
+const resizeObserver = new ResizeObserver(fitColumnsToWidth);
+let lastMeasuredWidth = 0;
 
-/* Height-only changes and sub-pixel jitter are ignored, so a re-wrap that
-   brings in a scrollbar cannot keep triggering itself. */
-function measure() {
-  const el = code.value;
-  if (Math.abs(el.clientWidth - lastWidth) < 2) { return; }
-  lastWidth = el.clientWidth;
-
+function measureCharacterWidth(container) {
   const probe = document.createElement('span');
-  probe.textContent = '0'.repeat(50);
+  probe.textContent = '0'.repeat(PROBE_LENGTH);
   probe.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;';
-  el.appendChild(probe);
-  const charWidth = probe.getBoundingClientRect().width / 50;
-  probe.remove();
+  container.appendChild(probe);
 
-  const line = el.querySelector('.line');
-  const available = line.clientWidth - parseFloat(getComputedStyle(line).paddingLeft);
-  columns.value = Math.max(20, Math.floor((available - 1) / charWidth));
+  const width = probe.getBoundingClientRect().width / PROBE_LENGTH;
+  probe.remove();
+  return width;
 }
 
-const rows = computed(function () {
-  return lines.flatMap(function (line) { return wrapTokens(line, columns.value); });
-});
+function textAreaWidth(container) {
+  const line = container.querySelector('.line');
+  return line.clientWidth - parseFloat(getComputedStyle(line).paddingLeft);
+}
 
-onMounted(function () { observer.observe(code.value); });
-onBeforeUnmount(function () { observer.disconnect(); });
+// Ignores height-only changes and sub-pixel jitter, so a re-wrap that brings in
+// a scrollbar cannot keep re-triggering the observer.
+function fitColumnsToWidth() {
+  const container = codeEl.value;
+  if (Math.abs(container.clientWidth - lastMeasuredWidth) < 2) { return; }
+  lastMeasuredWidth = container.clientWidth;
+
+  const characterWidth = measureCharacterWidth(container);
+  const fittingColumns = Math.floor((textAreaWidth(container) - ROUNDING_SLACK_PX) / characterWidth);
+  columns.value = Math.max(MIN_COLUMNS, fittingColumns);
+}
+
+const rows = computed(() => sourceLines.flatMap((line) => wrapTokens(line, columns.value)));
+
+onMounted(() => { resizeObserver.observe(codeEl.value); });
+onBeforeUnmount(() => { resizeObserver.disconnect(); });
 </script>
 
 <template>
@@ -105,8 +129,8 @@ onBeforeUnmount(function () { observer.disconnect(); });
       <span class="editor-tab">about_me.md</span>
     </div>
 
-    <div ref="code" class="editor-code">
-      <p v-for="(row, index) in rows" :key="index" class="line"><span v-for="(token, part) in row" :key="part" :class="token.c">{{ token.t }}</span></p>
+    <div ref="codeEl" class="editor-code">
+      <p v-for="(row, rowIndex) in rows" :key="rowIndex" class="line"><span v-for="(token, tokenIndex) in row" :key="tokenIndex" :class="token.className">{{ token.text }}</span></p>
     </div>
 
     <div class="editor-status">
