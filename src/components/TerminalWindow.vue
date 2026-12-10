@@ -5,36 +5,39 @@ import FileIcon from './FileIcon.vue';
 
 const emit = defineEmits(['open-file']);
 
-const output = ref(null);
+const outputEl = ref(null);
 const inputEl = ref(null);
 
 const {
   lines, command, busy, flashing, status,
-  boot, submit, recall, complete, hasInteracted
-} = useTerminal(function (name) { emit('open-file', name); });
+  boot, submit, recall, complete, hasSubmitted
+} = useTerminal((name) => emit('open-file', name));
 
-const finePointer = window.matchMedia('(pointer: fine)').matches;
+const hasFinePointer = window.matchMedia('(pointer: fine)').matches;
 
-/* Tab completes only when there is something to complete, so an empty box
-   still lets Tab and Shift+Tab move focus on. */
-function onTab(event) {
+// An empty box lets Tab move focus on, so the keyboard is never trapped.
+function handleTab(event) {
   if (event.shiftKey || !command.value.trim()) { return; }
+
   event.preventDefault();
   complete();
 }
 
-watch(function () { return lines.value.length; }, async function () {
+async function scrollToNewestLine() {
   await nextTick();
-  output.value.scrollTop = output.value.scrollHeight;
-});
+  outputEl.value.scrollTop = outputEl.value.scrollHeight;
+}
 
-/* Returns the caret once a command finishes, but only with a mouse and after
-   the first interaction, so a phone keyboard never opens by itself. */
-watch(busy, async function (value) {
-  if (value || !finePointer || !hasInteracted()) { return; }
+// Mouse users only, so a phone keyboard never opens by itself.
+async function refocusInputWhenIdle(isBusy) {
+  if (isBusy || !hasFinePointer || !hasSubmitted()) { return; }
+
   await nextTick();
   inputEl.value.focus({ preventScroll: true });
-});
+}
+
+watch(() => lines.value.length, scrollToNewestLine);
+watch(busy, refocusInputWhenIdle);
 
 onMounted(boot);
 </script>
@@ -51,18 +54,21 @@ onMounted(boot);
       </div>
     </div>
 
-    <!-- Deliberately not a live region: the status line below announces one
-         summary instead of every line of git output. -->
+    <!-- Not a live region: the status line below announces a summary instead. -->
     <div
-      ref="output"
+      ref="outputEl"
       class="terminal"
       role="region"
       tabindex="0"
       aria-label="Terminal output">
       <p v-for="line in lines" :key="line.id" :class="{ 'is-file': line.kind === 'file' }">
-        <template v-if="line.kind === 'text'"><span :class="line.tone">{{ line.text }}</span></template>
+        <span v-if="line.kind === 'text'" :class="line.tone">{{ line.text }}</span>
         <template v-else-if="line.kind === 'command'"><span class="soft">{{ PROMPT }}</span><span class="bright">{{ line.text }}</span></template>
-        <template v-else-if="line.kind === 'file'"><button type="button" class="file-link" @click="emit('open-file', line.name)"><FileIcon class="file-link-icon" :name="line.name" />{{ line.name }}</button></template>
+        <button
+          v-else-if="line.kind === 'file'"
+          type="button"
+          class="file-link"
+          @click="emit('open-file', line.name)"><FileIcon class="file-link-icon" :name="line.name" />{{ line.name }}</button>
         <template v-else><span class="soft">{{ PROMPT }}</span><span class="cursor" aria-hidden="true"></span></template>
       </p>
     </div>
@@ -86,7 +92,7 @@ onMounted(boot);
         @keydown.enter.prevent="submit"
         @keydown.up.prevent="recall(-1)"
         @keydown.down.prevent="recall(1)"
-        @keydown.tab="onTab">
+        @keydown.tab="handleTab">
       <button
         class="promptbar-button"
         :class="{ 'is-flashing': flashing }"

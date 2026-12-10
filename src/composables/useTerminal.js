@@ -1,11 +1,10 @@
-/* Terminal behaviour: boot sequence, printing and commands. Kept out of the
-   component so the markup stays readable. */
-
 import { ref } from 'vue';
 import { getFile, fileNames } from '../files.js';
 
-export const PROMPT = 'C:\\Users\\iiankhor> ';
+const HOME_DIRECTORY = 'C:\\Users\\iiankhor';
+export const PROMPT = HOME_DIRECTORY + '> ';
 
+const FIRST_COMMAND = 'git pull origin my-portfolio';
 const GREETING = ['Hi!', 'My name is Iian!', 'What can I do for you?'];
 
 const PULL_PREAMBLE = [
@@ -21,39 +20,143 @@ const PULL_PREAMBLE = [
   'Fast-forward'
 ];
 
-/* Longest diff stat bar, in '+' characters. At 10 every row fits on one line
-   of a 360px-wide phone; check that before raising it. */
-const BAR_WIDTH = 10;
+const COMMAND_HELP = [
+  ['dir', 'list the untracked files'],
+  ['open <file>', 'open a file, for example: open contact.txt'],
+  ['git status', 'show the untracked files again'],
+  ['cls', 'clear the terminal'],
+  ['help', 'show this list']
+];
+const HELP_USAGE_WIDTH = 20;
+
+const DELAY_MS = {
+  greetingLine: 420,
+  beforeTyping: 600,
+  typedCharacter: 55,
+  beforePullOutput: 300,
+  pullLine: 110,
+  afterPull: 400,
+  afterStatusEcho: 300,
+  beforeUntrackedList: 220,
+  listedFile: 140
+};
+const REDUCED_MOTION_DELAY_CAP_MS = 40;
+
+// Above 10, diff stat rows wrap on a 360px-wide phone.
+const MAX_DIFF_BAR_LENGTH = 10;
 
 const OPEN_VERBS = ['open', 'type', 'cat', 'code'];
-const COMMAND_WORDS = ['git pull origin my-portfolio', 'git status', 'help', 'dir', 'cls', 'exit', 'open '];
+const COMPLETION_WORDS = [FIRST_COMMAND, 'git status', 'help', 'dir', 'cls', 'exit', 'open '];
 const HISTORY_LIMIT = 50;
 
-/* Insertions are the lines in each file's data, pretty-printed, so the stat
-   follows the content without hand-kept numbers. */
-function insertions(name) {
-  return JSON.stringify(getFile(name).data, null, 2).split('\n').length;
+// Derived from the real data, so there are no hand-kept numbers to update.
+function countInsertions(fileName) {
+  return JSON.stringify(getFile(fileName).data, null, 2).split('\n').length;
 }
 
-/* Laid out like git: names padded to one width, counts right aligned and bars
-   scaled against the largest change. */
-function diffStat() {
-  const names = fileNames();
-  const counts = names.map(insertions);
-  const largest = Math.max(...counts);
-  const widest = Math.max(...names.map(function (name) { return name.length; }));
-  const digits = String(largest).length;
+function diffBar(count, largestCount) {
+  const length = Math.max(1, Math.round((count / largestCount) * MAX_DIFF_BAR_LENGTH));
+  return '+'.repeat(length);
+}
 
-  const rows = names.map(function (name, index) {
-    const bar = '+'.repeat(Math.max(1, Math.round((counts[index] / largest) * BAR_WIDTH)));
-    return ' ' + name.padEnd(widest) + ' | ' + String(counts[index]).padStart(digits) + ' ' + bar;
+function filesChangedSummary(fileCount, totalInsertions) {
+  const changed = fileCount === 1 ? '1 file changed' : `${fileCount} files changed`;
+  return `${changed}, ${totalInsertions} insertions(+)`;
+}
+
+function buildDiffStat() {
+  const names = fileNames();
+  const counts = names.map(countInsertions);
+  const largestCount = Math.max(...counts);
+  const nameWidth = Math.max(...names.map((name) => name.length));
+  const countWidth = String(largestCount).length;
+  const totalInsertions = counts.reduce((sum, count) => sum + count, 0);
+
+  const rows = names.map((name, index) => {
+    const count = counts[index];
+    return ` ${name.padEnd(nameWidth)} | ${String(count).padStart(countWidth)} ${diffBar(count, largestCount)}`;
   });
 
-  const total = counts.reduce(function (sum, count) { return sum + count; }, 0);
-  const changed = names.length === 1 ? '1 file changed' : names.length + ' files changed';
-  rows.push(' ' + changed + ', ' + total + ' insertions(+)');
-
+  rows.push(' ' + filesChangedSummary(names.length, totalInsertions));
   return rows;
+}
+
+function findFileName(word) {
+  const target = String(word || '').toLowerCase();
+  if (!target) { return null; }
+
+  const found = fileNames().find((name) => {
+    const lowerName = name.toLowerCase();
+    return lowerName === target || lowerName.split('.')[0] === target;
+  });
+  return found || null;
+}
+
+function parseCompletionInput(input) {
+  const verbMatch = input.match(/^(\w+)(\s+)(.*)$/);
+
+  if (verbMatch && OPEN_VERBS.includes(verbMatch[1].toLowerCase())) {
+    const [, verb, spacing, partial] = verbMatch;
+    return { kept: verb + spacing, partial, candidates: fileNames() };
+  }
+
+  return { kept: '', partial: input, candidates: fileNames().concat(COMPLETION_WORDS) };
+}
+
+function matchingCompletions(partial, candidates) {
+  const lowerPartial = partial.toLowerCase();
+  return candidates.filter((candidate) => candidate.toLowerCase().startsWith(lowerPartial));
+}
+
+function sharedPrefix(first, second) {
+  let length = 0;
+  while (
+    length < first.length
+    && length < second.length
+    && first[length].toLowerCase() === second[length].toLowerCase()
+  ) {
+    length += 1;
+  }
+  return first.slice(0, length);
+}
+
+function commonPrefix(values) {
+  return values.reduce(sharedPrefix);
+}
+
+function createCommandHistory(limit) {
+  const entries = [];
+  let position = null;
+  let draft = '';
+
+  function remember(entry) {
+    if (!entry || entries[entries.length - 1] === entry) { return; }
+
+    entries.push(entry);
+    if (entries.length > limit) { entries.shift(); }
+  }
+
+  // Stepping forward past the newest entry restores the half-typed draft.
+  function step(direction, currentInput) {
+    if (position === null) {
+      draft = currentInput;
+      position = entries.length;
+    }
+
+    position = Math.min(entries.length, Math.max(0, position + direction));
+    return position === entries.length ? draft : entries[position];
+  }
+
+  function stopBrowsing() {
+    position = null;
+    draft = '';
+  }
+
+  function isEmpty() {
+    return entries.length === 0;
+  }
+
+  return { remember, step, stopBrowsing, isEmpty };
 }
 
 export function useTerminal(onOpenFile) {
@@ -62,301 +165,273 @@ export function useTerminal(onOpenFile) {
   const busy = ref(true);
   const flashing = ref(false);
 
-  /* Read by a hidden live region, so a screen reader hears one summary
-     rather than every line of git output. */
+  // Announced instead of the terminal output, so screen readers hear one
+  // summary rather than every line of git output.
   const status = ref('');
 
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let nextId = 0;
-  let interacted = false;
+  const history = createCommandHistory(HISTORY_LIMIT);
+  let nextLineId = 0;
+  let submitted = false;
 
-  const history = [];
-  let historyAt = null;
-  let draft = '';
-
-  /* ---------------------------- printing ---------------------------- */
-
-  function wait(ms) {
-    return new Promise(function (resolve) {
-      setTimeout(resolve, reduceMotion ? Math.min(ms, 40) : ms);
-    });
+  function pause(ms) {
+    const duration = reduceMotion ? Math.min(ms, REDUCED_MOTION_DELAY_CAP_MS) : ms;
+    return new Promise((resolve) => { setTimeout(resolve, duration); });
   }
 
-  function push(line) {
-    lines.value.push({ id: nextId += 1, ...line });
+  function announce(message) {
+    status.value = message;
   }
 
-  function printText(text, tone) {
-    push({ kind: 'text', text: text || '', tone: tone || '' });
+  function appendLine(line) {
+    nextLineId += 1;
+    lines.value.push({ id: nextLineId, ...line });
+  }
+
+  function printLine(text, tone = '') {
+    appendLine({ kind: 'text', text, tone });
+  }
+
+  function printBlankLine() {
+    printLine('');
   }
 
   function printCommand(text) {
-    push({ kind: 'command', text });
+    appendLine({ kind: 'command', text });
   }
 
-  function printFile(name) {
-    push({ kind: 'file', name });
+  function printFileLink(name) {
+    appendLine({ kind: 'file', name });
   }
 
   function removeCursor() {
-    const list = lines.value;
-    if (list.length && list[list.length - 1].kind === 'cursor') { list.pop(); }
+    const lastLine = lines.value[lines.value.length - 1];
+    if (lastLine && lastLine.kind === 'cursor') { lines.value.pop(); }
   }
 
   function showCursor() {
     removeCursor();
-    push({ kind: 'cursor' });
+    appendLine({ kind: 'cursor' });
   }
 
-  async function printBlock(block, delay) {
-    for (const text of block) {
-      printText(text, 'soft');
-      await wait(delay);
+  async function printSlowly(texts, delayMs) {
+    for (const text of texts) {
+      printLine(text, 'soft');
+      await pause(delayMs);
     }
   }
 
-  /* ------------------------------ boot ------------------------------ */
+  async function typeIntoCommandBox(text) {
+    for (const character of text) {
+      command.value += character;
+      await pause(DELAY_MS.typedCharacter);
+    }
+  }
 
-  /* Greets, then types the first command into the box and leaves the
-     visitor to press Enter. */
   async function boot() {
     for (const text of GREETING) {
-      printText(text, 'bright');
-      await wait(420);
+      printLine(text, 'bright');
+      await pause(DELAY_MS.greetingLine);
     }
 
     showCursor();
-    await wait(600);
-
-    for (const character of 'git pull origin my-portfolio') {
-      command.value += character;
-      await wait(55);
-    }
+    await pause(DELAY_MS.beforeTyping);
+    await typeIntoCommandBox(FIRST_COMMAND);
 
     flashing.value = true;
     busy.value = false;
-    status.value = 'Terminal ready. The command git pull origin my-portfolio is waiting in the box. Press Enter to run it.';
-  }
-
-  /* ---------------------------- commands ---------------------------- */
-
-  async function runGitPull() {
-    await wait(300);
-    await printBlock(PULL_PREAMBLE, 110);
-    await printBlock(diffStat(), 110);
+    announce(`Terminal ready. The command ${FIRST_COMMAND} is waiting in the box. Press Enter to run it.`);
   }
 
   async function runGitStatus() {
-    printText('On branch my-portfolio', 'soft');
-    printText("Your branch is up to date with 'origin/my-portfolio'.", 'soft');
-    printText('');
-    await wait(220);
+    printLine('On branch my-portfolio', 'soft');
+    printLine("Your branch is up to date with 'origin/my-portfolio'.", 'soft');
+    printBlankLine();
+    await pause(DELAY_MS.beforeUntrackedList);
 
-    printText('Untracked files:', 'bright');
-    printText('  (Select the files below to read more!)', 'dim');
-    printText('');
+    printLine('Untracked files:', 'bright');
+    printLine('  (Select the files below to read more!)', 'dim');
+    printBlankLine();
 
     const names = fileNames();
     for (const name of names) {
-      printFile(name);
-      await wait(140);
+      printFileLink(name);
+      await pause(DELAY_MS.listedFile);
     }
 
-    printText('');
-    printText('nothing added to commit but untracked files present', 'dim');
-    printText('');
+    printBlankLine();
+    printLine('nothing added to commit but untracked files present', 'dim');
+    printBlankLine();
 
-    status.value = names.length + ' untracked files listed: ' + names.join(', ')
-      + '. Select one to open it, or type open followed by the file name.';
+    announce(`${names.length} untracked files listed: ${names.join(', ')}. Select one to open it, or type open followed by the file name.`);
+  }
+
+  // Runs git status straight after, so visitors see the files without knowing the command.
+  async function runGitPullThenStatus() {
+    await pause(DELAY_MS.beforePullOutput);
+    await printSlowly(PULL_PREAMBLE, DELAY_MS.pullLine);
+    await printSlowly(buildDiffStat(), DELAY_MS.pullLine);
+    printBlankLine();
+    await pause(DELAY_MS.afterPull);
+
+    printCommand('git status');
+    await pause(DELAY_MS.afterStatusEcho);
+    await runGitStatus();
   }
 
   function printHelp() {
-    printText('Available commands:', 'bright');
-    printText('  dir                 list the untracked files', 'soft');
-    printText('  open <file>         open a file, for example: open contact.txt', 'soft');
-    printText('  git status          show the untracked files again', 'soft');
-    printText('  cls                 clear the terminal', 'soft');
-    printText('  help                show this list', 'soft');
-    printText('');
-    printText('  Tab completes a file name. The up and down arrows step', 'dim');
-    printText('  through commands already run.', 'dim');
-    printText('');
-    status.value = 'Command list printed.';
+    printLine('Available commands:', 'bright');
+    for (const [usage, description] of COMMAND_HELP) {
+      printLine('  ' + usage.padEnd(HELP_USAGE_WIDTH) + description, 'soft');
+    }
+    printBlankLine();
+    printLine('  Tab completes a file name. The up and down arrows step', 'dim');
+    printLine('  through commands already run.', 'dim');
+    printBlankLine();
+    announce('Command list printed.');
   }
 
   function printFileList() {
-    printText('Untracked files in C:\\Users\\iiankhor:', 'soft');
-    fileNames().forEach(printFile);
-    printText('');
-    status.value = 'Files listed: ' + fileNames().join(', ') + '.';
+    const names = fileNames();
+
+    printLine(`Untracked files in ${HOME_DIRECTORY}:`, 'soft');
+    for (const name of names) { printFileLink(name); }
+    printBlankLine();
+    announce(`Files listed: ${names.join(', ')}.`);
   }
 
-  /* Matches a full file name or just its stem, ignoring case. */
-  function matchFile(word) {
-    const target = String(word || '').toLowerCase();
-    if (!target) { return null; }
-
-    return fileNames().find(function (name) {
-      return name.toLowerCase() === target || name.split('.')[0].toLowerCase() === target;
-    }) || null;
+  function clearScreen() {
+    lines.value = [];
+    announce('Terminal cleared.');
   }
 
-  function open(name) {
-    status.value = 'Opening ' + name + '.';
+  function refuseExit() {
+    printLine('This window cannot be closed. Try help instead.', 'dim');
+    printBlankLine();
+    announce('This window cannot be closed.');
+  }
+
+  function openFile(name) {
+    announce(`Opening ${name}.`);
     onOpenFile(name);
   }
 
-  async function handle(raw) {
-    const text = raw.trim();
-    const lower = text.toLowerCase();
-
-    if (text === '') { return; }
-
-    if (lower === 'git pull origin my-portfolio' || lower === 'git pull') {
-      await runGitPull();
-      printText('');
-      await wait(400);
-
-      printCommand('git status');
-      await wait(300);
-      await runGitStatus();
-      return;
-    }
-
-    if (lower === 'git status') { await runGitStatus(); return; }
-    if (lower === 'help' || lower === '?') { printHelp(); return; }
-
-    if (lower === 'cls' || lower === 'clear') {
-      lines.value = [];
-      status.value = 'Terminal cleared.';
-      return;
-    }
-
-    if (lower === 'dir' || lower === 'ls') { printFileList(); return; }
-
-    if (lower === 'exit') {
-      printText('This window cannot be closed. Try help instead.', 'dim');
-      printText('');
-      status.value = 'This window cannot be closed.';
-      return;
-    }
-
-    const direct = matchFile(text);
-    if (direct) { open(direct); return; }
-
-    const parts = text.split(/\s+/);
-    if (OPEN_VERBS.includes(parts[0].toLowerCase())) {
-      const named = matchFile(parts[1]);
-      if (named) {
-        open(named);
-      } else {
-        printText('The system cannot find the file specified.', 'dim');
-        printText('');
-        status.value = 'The system cannot find the file specified.';
-      }
-      return;
-    }
-
-    printText("'" + text + "' is not recognised as an internal or external command,", 'dim');
-    printText('operable program or batch file.', 'dim');
-    printText('');
-    status.value = text + ' is not recognised. Type help for the list of commands.';
+  function reportMissingFile() {
+    printLine('The system cannot find the file specified.', 'dim');
+    printBlankLine();
+    announce('The system cannot find the file specified.');
   }
 
-  /* ---------------------------- recall -------------------------------- */
-
-  function remember(text) {
-    if (!text || history[history.length - 1] === text) { return; }
-
-    history.push(text);
-    if (history.length > HISTORY_LIMIT) { history.shift(); }
+  function reportUnrecognised(input) {
+    printLine(`'${input}' is not recognised as an internal or external command,`, 'dim');
+    printLine('operable program or batch file.', 'dim');
+    printBlankLine();
+    announce(`${input} is not recognised. Type help for the list of commands.`);
   }
 
-  /* -1 steps back through earlier commands, 1 steps forward. Going past the
-     newest entry restores whatever was half typed. */
-  function recall(step) {
-    if (busy.value || !history.length) { return; }
+  const builtInCommands = new Map([
+    [FIRST_COMMAND, runGitPullThenStatus],
+    ['git pull', runGitPullThenStatus],
+    ['git status', runGitStatus],
+    ['help', printHelp],
+    ['?', printHelp],
+    ['cls', clearScreen],
+    ['clear', clearScreen],
+    ['dir', printFileList],
+    ['ls', printFileList],
+    ['exit', refuseExit]
+  ]);
 
-    if (historyAt === null) {
-      draft = command.value;
-      historyAt = history.length;
+  async function runCommand(rawInput) {
+    const input = rawInput.trim();
+    if (!input) { return; }
+
+    const builtIn = builtInCommands.get(input.toLowerCase());
+    if (builtIn) {
+      await builtIn();
+      return;
     }
 
-    historyAt = Math.min(history.length, Math.max(0, historyAt + step));
-    command.value = historyAt === history.length ? draft : history[historyAt];
+    const directMatch = findFileName(input);
+    if (directMatch) {
+      openFile(directMatch);
+      return;
+    }
+
+    const [verb, requestedName] = input.split(/\s+/);
+    if (!OPEN_VERBS.includes(verb.toLowerCase())) {
+      reportUnrecognised(input);
+      return;
+    }
+
+    const fileName = findFileName(requestedName);
+    if (!fileName) {
+      reportMissingFile();
+      return;
+    }
+
+    openFile(fileName);
   }
 
-  /* ---------------------------- completion ---------------------------- */
+  function recall(direction) {
+    if (busy.value || history.isEmpty()) { return; }
 
-  function commonPrefix(values) {
-    return values.reduce(function (prefix, value) {
-      let i = 0;
-      while (i < prefix.length && i < value.length
-        && prefix[i].toLowerCase() === value[i].toLowerCase()) { i += 1; }
-      return prefix.slice(0, i);
-    });
+    command.value = history.step(direction, command.value);
+  }
+
+  // Mimics a shell, which echoes the input before listing ambiguous matches.
+  function listCompletions(typed, matches) {
+    removeCursor();
+    printCommand(typed);
+    printLine(matches.join('   '), 'soft');
+    printBlankLine();
+    showCursor();
+    announce(`${matches.length} matches: ${matches.join(', ')}.`);
   }
 
   function complete() {
     if (busy.value) { return; }
 
-    const text = command.value;
-    const verb = text.match(/^(\w+)(\s+)(.*)$/);
-    const useVerb = verb && OPEN_VERBS.includes(verb[1].toLowerCase());
-    const stem = useVerb ? verb[3] : text;
-    const prefix = useVerb ? verb[1] + verb[2] : '';
+    const typed = command.value;
+    const { kept, partial, candidates } = parseCompletionInput(typed);
+    if (!partial) { return; }
 
-    if (!stem) { return; }
+    const matches = matchingCompletions(partial, candidates);
+    if (!matches.length) { return; }
 
-    const pool = useVerb ? fileNames() : fileNames().concat(COMMAND_WORDS);
-    const hits = pool.filter(function (name) {
-      return name.toLowerCase().startsWith(stem.toLowerCase());
-    });
-
-    if (!hits.length) { return; }
-
-    if (hits.length === 1) {
-      command.value = prefix + hits[0];
-      status.value = 'Completed to ' + hits[0] + '.';
+    if (matches.length === 1) {
+      command.value = kept + matches[0];
+      announce(`Completed to ${matches[0]}.`);
       return;
     }
 
-    command.value = prefix + commonPrefix(hits);
-
-    removeCursor();
-    printCommand(text);
-    printText(hits.join('   '), 'soft');
-    printText('');
-    showCursor();
-    status.value = hits.length + ' matches: ' + hits.join(', ') + '.';
+    command.value = kept + commonPrefix(matches);
+    listCompletions(typed, matches);
   }
-
-  /* ---------------------------- submit -------------------------------- */
 
   async function submit() {
     if (busy.value) { return; }
 
-    const text = command.value;
-    interacted = true;
+    const input = command.value;
+    submitted = true;
     flashing.value = false;
     busy.value = true;
 
-    remember(text.trim());
-    historyAt = null;
-    draft = '';
+    history.remember(input.trim());
+    history.stopBrowsing();
 
     removeCursor();
-    printCommand(text);
+    printCommand(input);
     command.value = '';
 
-    await handle(text);
+    await runCommand(input);
     showCursor();
     busy.value = false;
   }
 
-  function hasInteracted() {
-    return interacted;
+  function hasSubmitted() {
+    return submitted;
   }
 
-  return { lines, command, busy, flashing, status, boot, submit, recall, complete, hasInteracted };
+  return { lines, command, busy, flashing, status, boot, submit, recall, complete, hasSubmitted };
 }
