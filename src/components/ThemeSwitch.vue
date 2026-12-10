@@ -4,7 +4,7 @@ import { useTheme } from '../composables/useTheme.js';
 
 const { theme, toggleTheme } = useTheme();
 
-const isLight = computed(function () { return theme.value === 'light'; });
+const isLight = computed(() => theme.value === 'light');
 </script>
 
 <template>
