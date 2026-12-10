@@ -4,20 +4,19 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 
-<!-- Sets the theme before first paint, so light mode never flashes dark.
-     The key must match STORAGE_KEY in src/composables/useTheme.js. -->
 <script>
+  // Before first paint, so light mode never flashes dark. Key shared with useTheme.js.
   (function () {
     var theme = 'dark';
     try {
-      var saved = localStorage.getItem('terminal-cv-theme');
-      if (saved === 'light' || saved === 'dark') {
-        theme = saved;
+      var savedTheme = localStorage.getItem('terminal-cv-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') {
+        theme = savedTheme;
       } else if (window.matchMedia('(prefers-color-scheme: light)').matches) {
         theme = 'light';
       }
     } catch (error) {
-      /* Storage is blocked, so the dark default stands. */
+      // Storage blocked: keep the dark default.
     }
     document.documentElement.dataset.theme = theme;
   }());
@@ -31,8 +30,6 @@
 <meta name="theme-color" content="#050505" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#dcdcdc" media="(prefers-color-scheme: light)">
 
-<!-- Link previews. Replace https://example.com with the deployed address:
-     LinkedIn, Slack and WhatsApp ignore a relative og:url or og:image. -->
 <meta property="og:type" content="profile">
 <meta property="og:site_name" content="Iian Khor">
 <meta property="og:title" content="Iian Khor - Terminal CV">
@@ -47,8 +44,6 @@
 <body>
 <div id="app"></div>
 
-<!-- The app renders through JavaScript, so crawlers and visitors without
-     scripts read this instead. -->
 <noscript>
   <div class="fallback">
     <h1>Iian Khor</h1>

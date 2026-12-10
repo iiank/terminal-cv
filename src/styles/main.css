@@ -1,19 +1,17 @@
-/* Terminal CV stylesheet. bg tokens sit furthest back and fg furthest forward,
-   so light mode is a value swap. Every fg clears WCAG AA on every bg. */
-
+/* Every fg token clears WCAG AA on every bg token in both themes. Keep it so. */
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg-0: #050505;   /* page                      */
-  --bg-1: #0c0c0c;   /* terminal, code surfaces   */
-  --bg-2: #151515;   /* panels                    */
-  --bg-3: #1e1e1e;   /* raised panels, chips      */
-  --line-1: #2b2b2b; /* soft borders, chrome      */
-  --line-2: #3d3d3d; /* strong borders            */
-  --fg-3: #858585;   /* muted text                */
-  --fg-2: #a0a0a0;   /* secondary text            */
-  --fg-1: #c2c2c2;   /* body text                 */
-  --fg-0: #e6e6e6;   /* bright text               */
+  --bg-0: #050505;
+  --bg-1: #0c0c0c;
+  --bg-2: #151515;
+  --bg-3: #1e1e1e;
+  --line-1: #2b2b2b;
+  --line-2: #3d3d3d;
+  --fg-3: #858585;
+  --fg-2: #a0a0a0;
+  --fg-1: #c2c2c2;
+  --fg-0: #e6e6e6;
   --icon-file: #ffffff;
   --backdrop: rgba(0, 0, 0, 0.74);
   --shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
@@ -36,8 +34,6 @@
   --shadow: 0 6px 16px rgba(0, 0, 0, 0.12);
 }
 
-/* One type scale for the whole site. Phones raise the root size, so these
-   three steps grow together. */
 :root {
   --font: Consolas, ui-monospace, Menlo, 'DejaVu Sans Mono', 'Liberation Mono', monospace;
   --text-sm: 0.8rem;
@@ -63,8 +59,7 @@ html {
 
 body { margin: 0; }
 
-/* Form controls skip inherited fonts and carry engine-specific looks, such
-   as iOS fading disabled text, so they start from the same blank slate. */
+/* Controls do not inherit fonts, and iOS fades disabled text. */
 button,
 input {
   margin: 0;
@@ -97,7 +92,6 @@ button { cursor: pointer; }
   border: 0;
 }
 
-/* Text tones shared by the terminal and the editor pages. */
 .dim    { color: var(--fg-3); }
 .soft   { color: var(--fg-2); }
 .bright { color: var(--fg-0); }
@@ -110,10 +104,6 @@ button { cursor: pointer; }
   background: var(--bg-3);
   border: 1px solid var(--line-1);
 }
-
-/* ---------------------------------------------------------
-   Layout
-   --------------------------------------------------------- */
 
 .screen {
   display: flex;
@@ -141,10 +131,6 @@ button { cursor: pointer; }
   color: var(--fg-1);
   border-bottom: 1px dotted var(--line-2);
 }
-
-/* ---------------------------------------------------------
-   Light switch
-   --------------------------------------------------------- */
 
 .switch {
   padding: 0;
@@ -176,10 +162,6 @@ button { cursor: pointer; }
   transform: translateX(100%);
   background: var(--fg-0);
 }
-
-/* ---------------------------------------------------------
-   Window chrome
-   --------------------------------------------------------- */
 
 .window {
   display: flex;
@@ -249,10 +231,6 @@ button { cursor: pointer; }
   background: var(--fg-3);
 }
 
-/* ---------------------------------------------------------
-   Terminal
-   --------------------------------------------------------- */
-
 .terminal {
   height: clamp(300px, 56vh, 540px);
   padding: 12px 14px 16px;
@@ -308,10 +286,6 @@ button { cursor: pointer; }
   50% { opacity: 0; }
 }
 
-/* ---------------------------------------------------------
-   Prompt bar
-   --------------------------------------------------------- */
-
 .promptbar {
   display: flex;
   gap: 8px;
@@ -356,8 +330,7 @@ button { cursor: pointer; }
   cursor: not-allowed;
 }
 
-/* Blinks in steps like the cursor, so the browser repaints twice a cycle
-   rather than on every frame. */
+/* Stepped, so it repaints twice a cycle rather than every frame. */
 .promptbar-button.is-flashing {
   animation: flash 1.05s step-end infinite;
 }
@@ -365,10 +338,6 @@ button { cursor: pointer; }
 @keyframes flash {
   50% { color: var(--bg-1); background: var(--fg-0); border-color: var(--fg-0); }
 }
-
-/* ---------------------------------------------------------
-   File viewer
-   --------------------------------------------------------- */
 
 .viewer {
   position: fixed;
@@ -386,8 +355,7 @@ button { cursor: pointer; }
   background: var(--backdrop);
 }
 
-/* 100% of the viewer, not a vh value, so the close button stays on screen
-   under a mobile browser's toolbars. */
+/* Not vh, which hides the close button under mobile browser toolbars. */
 .window-viewer {
   position: relative;
   width: min(860px, 100%);
@@ -401,10 +369,6 @@ button { cursor: pointer; }
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
-
-/* ---------------------------------------------------------
-   Editor page: about_me.md
-   --------------------------------------------------------- */
 
 .editor-tabs {
   display: flex;
@@ -457,10 +421,6 @@ button { cursor: pointer; }
   background: var(--bg-3);
   border-top: 1px solid var(--line-1);
 }
-
-/* ---------------------------------------------------------
-   experiences.json
-   --------------------------------------------------------- */
 
 .profile { padding: 18px clamp(14px, 3vw, 26px) 26px; }
 
@@ -559,10 +519,6 @@ button { cursor: pointer; }
   border: 1px solid var(--line-1);
 }
 
-/* ---------------------------------------------------------
-   projects.ipynb
-   --------------------------------------------------------- */
-
 .notebook { padding-bottom: 24px; }
 
 .notebook-toolbar {
@@ -576,8 +532,7 @@ button { cursor: pointer; }
   border-bottom: 1px solid var(--line-1);
 }
 
-/* Actions that do not fit wrap onto a second row, which is clipped, so a
-   narrow window drops whole buttons behind the '...' rather than squashing. */
+/* Overflow wraps onto a clipped row, so whole buttons drop behind the '...'. */
 .notebook-actions {
   display: flex;
   flex-wrap: wrap;
@@ -700,10 +655,6 @@ button { cursor: pointer; }
   background: var(--bg-1);
 }
 
-/* ---------------------------------------------------------
-   contact.txt
-   --------------------------------------------------------- */
-
 .contact-menu {
   display: flex;
   gap: 18px;
@@ -799,10 +750,6 @@ button { cursor: pointer; }
   color: var(--fg-2);
 }
 
-/* ---------------------------------------------------------
-   last_updated.log
-   --------------------------------------------------------- */
-
 .devlog { padding: 18px clamp(14px, 3vw, 26px) 26px; }
 
 .devlog-banner {
@@ -875,14 +822,10 @@ button { cursor: pointer; }
   color: var(--fg-3);
 }
 
-/* ---------------------------------------------------------
-   Responsive
-   --------------------------------------------------------- */
-
 @media (max-width: 720px) {
   html { font-size: 16px; }
 
-  /* Below 16px, iOS zooms the page into a focused field. */
+  /* Below 16px, iOS zooms in on a focused field. */
   .promptbar-input,
   .contact-row input { font-size: 1rem; }
 
@@ -911,7 +854,6 @@ button { cursor: pointer; }
   .contact-copy { padding: 7px 9px; }
 }
 
-/* The caret and the Enter prompt stay visible, they just stop blinking. */
 @media (prefers-reduced-motion: reduce) {
   .cursor { animation: none; }
 
@@ -924,10 +866,6 @@ button { cursor: pointer; }
 
   * { transition: none !important; }
 }
-
-/* ---------------------------------------------------------
-   No-JavaScript fallback, the whole site for crawlers
-   --------------------------------------------------------- */
 
 .fallback {
   width: min(680px, 100%);
